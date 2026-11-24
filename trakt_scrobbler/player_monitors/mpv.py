@@ -79,17 +79,10 @@ class MPVMon(Monitor):
         while True:
             try:
                 if self.can_connect():
-                    self.connected = True
                     logger.debug(f"Connecting to MPV at {self.ipc_path}")
                     self.update_vars()
                     self.conn_loop()
-                    if self.vars.get('state', 0) != 0:
-                        # create a 'stop' event in case the player didn't send 'end-file'
-                        self.vars['state'] = 0
-                        self.update_status()
-                    self.vars = {}
-                    if self.poll_timer:
-                        self.poll_timer.cancel()
+                    self.end_session()
                     time.sleep(self.restart_delay)
                 else:
                     if self.connected:
@@ -111,11 +104,32 @@ class MPVMon(Monitor):
                     f"Unexpected error in MPV monitor: {e}. "
                     f"Retrying in {self.poll_interval}s."
                 )
-                # Clean up any state
-                self.vars = {}
-                if self.poll_timer:
-                    self.poll_timer.cancel()
+                self.end_session()
                 time.sleep(self.poll_interval)
+
+    def end_session(self):
+        """Flush the session state and reset everything tied to the connection."""
+        try:
+            if self.vars.get('state', 0) != 0:
+                # create a 'stop' event in case the player didn't send 'end-file'
+                self.vars['state'] = 0
+                self.update_status()
+        except Exception:
+            # Never let a failed status update kill the retry loop.
+            logger.exception("Error while reporting the end of the MPV session")
+        finally:
+            self.vars = {}
+            # A partial line from the dead connection must not corrupt the
+            # first message received after reconnecting.
+            self.buffer = b''
+            if self.poll_timer:
+                self.poll_timer.cancel()
+                self.poll_timer = None
+            # Nothing will answer these now that the connection is gone.
+            while not self.write_queue.empty():
+                self.write_queue.get_nowait()
+                self.write_queue.task_done()
+            self.sent_commands.clear()
 
     def update_status(self):
         if not self.WATCHED_PROPS.issubset(self.vars):
@@ -167,7 +181,11 @@ class MPVMon(Monitor):
             self.update_vars()
 
     def handle_cmd_response(self, resp):
-        command = self.sent_commands.pop(resp['request_id'])
+        # The connection may have been reset after the command was sent.
+        command = self.sent_commands.pop(resp['request_id'], None)
+        if command is None:
+            logger.debug(f'Ignoring response for unknown request {resp!r}')
+            return
         if resp['error'] != 'success':
             logger.error(f'Error with command {command!s}. Response: {resp!s}')
             return
@@ -242,6 +260,7 @@ class MPVPosixMon(MPVMon):
             except Exception as e:
                 logger.exception(f"Unexpected error connecting to MPV socket: {e}")
                 return
+            self.connected = True
             self.is_running = True
             sock_list = [sock]
             while self.is_running:
@@ -396,6 +415,7 @@ class MPVWinMon(MPVMon):
             # needed for transactions
             win32pipe.SetNamedPipeHandleState(
                 self.file_handle, win32pipe.PIPE_READMODE_MESSAGE, None, None)
+            self.connected = True
             self.is_running = True
             while self.is_running:
                 try:
