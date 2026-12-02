@@ -73,7 +73,12 @@ def enable():
 
             [Service]
             ExecStart="{cmd_path}" run
-            Env="DISPLAY=:0"
+            Environment="DISPLAY=:0"
+            # Restart the scrobbler whenever it exits, including after a
+            # plain SIGTERM. An explicit `systemctl --user stop` still stops
+            # it for good.
+            Restart=always
+            RestartSec=10
 
             [Install]
             WantedBy=default.target
