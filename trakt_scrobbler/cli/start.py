@@ -8,10 +8,23 @@ from typing import Annotated
 import typer
 
 from . import CMD_NAME
+from .autostart import get_autostart_serv_path
+from .console import console
 from .utils import _get_win_pid, _kill_task_win
 
 app = typer.Typer()
 platform = sys.platform
+
+
+def _ensure_service_installed():
+    """Exit with a hint instead of a traceback when the service isn't set up."""
+    if platform in ("darwin", "linux") and not get_autostart_serv_path().exists():
+        console.print(
+            "The trakt-scrobbler service is not installed yet.\n"
+            "Run [info]trakts autostart enable[/] to install it, then try again.",
+            style="warning",
+        )
+        raise typer.Exit(1)
 
 
 @app.command(
@@ -22,6 +35,8 @@ def start(
         bool, typer.Option("--restart", "-r", help="Restart the service.")
     ] = False,
 ):
+    _ensure_service_installed()
+
     if platform == "darwin":
         if restart:
             sp.check_call(["launchctl", "stop", "com.iamkroot.trakt-scrobbler"])
