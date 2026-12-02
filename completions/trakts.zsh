@@ -48,7 +48,8 @@ _trakts_plex()
 {
     _trakts_args \
         -{f,-force}'[Force run the flow, ignoring already existing credentials]' \
-        -{t,-token}'[Enter plex token directly instead of password. Implies -f]'
+        -{t,-token}'[Enter plex token directly instead of password. Implies -f]' \
+        '--no-browser[Do not open a browser; print the URL and code instead (headless servers)]'
 }
 ### command run
 _trakts_run()
