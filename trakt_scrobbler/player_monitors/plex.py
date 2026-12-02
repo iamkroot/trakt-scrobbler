@@ -59,10 +59,15 @@ token = PlexToken()
 class PlexAuth:
     # https://forums.plex.tv/t/authenticating-with-plex/609370
     API_URL = "https://plex.tv/api/v2"
+    # plex.tv/link accepts the 4 character PIN code, and can be opened on any
+    # device. This is the only flow that works on headless/no-browser machines.
+    LINK_URL = "https://plex.tv/link"
     CLIENT_ID = (
         "com.iamkroot.trakt_scrobbler"  # Reuse from CLI or consistently use this
     )
     PRODUCT = "Trakt Scrobbler"
+    # Plex PINs expire after 15 minutes by default
+    MAX_PIN_LIFETIME = 15 * 60
 
     def __init__(self):
         self._token_store = token
@@ -72,7 +77,10 @@ class PlexAuth:
             "url": f"{self.API_URL}/pins",
             "headers": {"Accept": "application/json"},
             "data": {
-                "strong": "true",
+                # A "strong" pin returns a long code that only works with the
+                # app.plex.tv auth URL. plex.tv/link accepts just the short
+                # 4-character pin, which is what works without a local browser.
+                "strong": "false",
                 "X-Plex-Product": self.PRODUCT,
                 "X-Plex-Client-Identifier": self.CLIENT_ID,
             },
@@ -80,26 +88,52 @@ class PlexAuth:
         resp = safe_request("post", params)
         return resp.json() if resp else None
 
-    def device_auth(self):
+    def get_link_url(self, code):
+        # plex.tv/link prefills the code when passed as a query param
+        return f"{self.LINK_URL}/?pin={code}"
+
+    @staticmethod
+    def open_browser(url):
+        """Try to open url in a browser. Returns False on headless systems."""
+        # we don't want to use terminal-based browsers - most likely not
+        # what the user wants
+        term_bak = os.environ.pop("TERM", None)
+        try:
+            return webbrowser.open(url)
+        except webbrowser.Error:
+            logger.debug("No browser available to open the Plex auth URL.")
+            return False
+        finally:
+            if term_bak is not None:
+                os.environ["TERM"] = term_bak
+
+    def device_auth(self, open_browser=True):
         pin_data = self.get_pin()
         if not pin_data:
             logger.error("Could not get Plex PIN.")
             return False
 
-        auth_url = (
-            f"https://app.plex.tv/auth#?clientID={self.CLIENT_ID}&code={pin_data['code']}"
-            f"&context[device][product]={self.PRODUCT}"
-        )
+        code = pin_data["code"]
+        link_url = self.get_link_url(code)
 
-        logger.info(f"Verification URL: {auth_url}")
-        notify(
-            "Opening browser for Plex authentication...", stdout=True, category="plex"
-        )
+        logger.info(f"Verification URL: {link_url}")
+        logger.info(f"User Code: {code}")
 
-        term_bak = os.environ.pop("TERM", None)
-        webbrowser.open(auth_url)
-        if term_bak is not None:
-            os.environ["TERM"] = term_bak
+        # Print the link first: the plex.tv/link page works from any device and
+        # prefills the code, so it covers headless and remote setups alike.
+        opened = open_browser and self.open_browser(link_url)
+        if opened:
+            notify(
+                "Opening browser for Plex authentication. "
+                f"If it doesn't open, visit {link_url}",
+                stdout=True, category="plex",
+            )
+        else:
+            notify(
+                f"Open {link_url} in a browser (on any device) to "
+                "authenticate Plex.",
+                stdout=True, category="plex",
+            )
 
         # Poll for token
         pin_id = pin_data["id"]
@@ -107,8 +141,10 @@ class PlexAuth:
 
         start_time = time.time()
         poll_interval = 2
-        # at max 2 minutes
-        expires_in = min(pin_data.get("expiresIn", 120), 120)
+        expires_in = min(
+            pin_data.get("expiresIn") or self.MAX_PIN_LIFETIME,
+            self.MAX_PIN_LIFETIME,
+        )
 
         while time.time() - start_time < expires_in:
             params = {
