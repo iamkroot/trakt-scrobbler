@@ -108,6 +108,7 @@ def notify(
     stdout=False,
     category="misc",
     actions: Sequence[Button] = (),
+    click_anywhere=False,  # clicking outside the buttons triggers the first action
 ):
     if stdout:
         print(body)
@@ -115,14 +116,13 @@ def notify(
         return
     if category not in enabled_categories:
         return
+    on_clicked = None
     if actions and category in enabled_notif_action_categories:
+        if click_anywhere or notif_action_interface == 'click':
+            on_clicked = actions[0].on_pressed
         if notif_action_interface == 'click':
-            primary_action, *actions = actions
-            on_clicked = primary_action.on_pressed
-        else:
-            on_clicked = None
+            actions = actions[1:]
     else:
-        on_clicked = None
         actions = ()
     urgency = Urgency.Normal
     if category.startswith("scrobble"):

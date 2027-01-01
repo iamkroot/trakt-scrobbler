@@ -3,6 +3,7 @@ import locale
 import logging.config
 import os
 import re
+import shutil
 import subprocess as sp
 import sys
 import threading
@@ -198,6 +199,27 @@ class RegexPat(confuse.Template):
         except TypeError as e:
             self.fail(u"Couldn't compile regex from '{}'. Error: {}".format(value, e),
                       view, type_error=True)
+
+
+def copy_to_clipboard(text: str):
+    if sys.platform == "win32":
+        cmds = [["clip"]]
+    elif sys.platform == "darwin":
+        cmds = [["pbcopy"]]
+    else:
+        cmds = [["wl-copy"], ["xclip", "-selection", "clipboard"]]
+    for cmd in cmds:
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            sp.run(
+                cmd, input=text.encode(), check=True, timeout=5,
+                creationflags=getattr(sp, "CREATE_NO_WINDOW", 0),  # windows only
+            )
+            return
+        except (sp.SubprocessError, OSError):
+            logger.warning(f"Failed to copy using {cmd[0]}", exc_info=True)
+    logger.warning("Could not copy to clipboard")
 
 
 def open_file(path):
