@@ -124,7 +124,7 @@ class TraktAuth:
             if now - self._login_requested_at < self._LOGIN_REMINDER_INTERVAL:
                 return
             self._login_requested_at = now
-        logger.warning("Trakt login needed. Waiting for the user to log in.")
+        logger.warning("Trakt login needed. Run 'trakts auth' to log in.")
         # login takes minutes, so don't block the notifier's event loop
         action = Button(
             "Log in",
@@ -144,8 +144,10 @@ class TraktAuth:
             if not self.token_data:  # may have logged in since the notif was shown
                 self.device_auth()
         finally:
-            self._login_requested_at = 0  # ask again if login wasn't completed
+            self._login_requested_at = 0
             self._login_running.release()
+            if not self.token_data:
+                self.request_login()  # login wasn't completed, so ask again
 
     def device_auth(self):
         code_data = self.get_device_code()
