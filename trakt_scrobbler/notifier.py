@@ -108,6 +108,7 @@ def notify(
     stdout=False,
     category="misc",
     actions: Sequence[Button] = (),
+    on_clicked=None,
 ):
     if stdout:
         print(body)
@@ -119,8 +120,6 @@ def notify(
         if notif_action_interface == 'click':
             primary_action, *actions = actions
             on_clicked = primary_action.on_pressed
-        else:
-            on_clicked = None
     else:
         on_clicked = None
         actions = ()

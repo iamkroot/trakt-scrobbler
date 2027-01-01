@@ -134,9 +134,9 @@ class TraktAuth:
             ).start(),
         )
         notify("Scrobbling won't work until you log in to Trakt again. "
-               "Use the button or run 'trakts auth'.",
+               "Click to log in, or run 'trakts auth'.",
                title="Trakt login needed", stdout=True, category="exception",
-               actions=(action,))
+               actions=(action,), on_clicked=action.on_pressed)
 
     def _login_from_notif(self):
         if not self._login_running.acquire(blocking=False):
