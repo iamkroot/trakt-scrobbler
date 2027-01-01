@@ -53,17 +53,29 @@ def write_json(data, file_path):
         json.dump(data, f, indent=4)
 
 
+SECRET_KEYS = {"Authorization", "client_secret", "code", "refresh_token"}
+
+
+def hide_secrets(params: dict) -> dict:
+    """Copy of the request params that is safe to log"""
+    return {
+        k: "[hidden]" if k in SECRET_KEYS
+        else hide_secrets(v) if isinstance(v, dict) else v
+        for k, v in params.items()
+    }
+
+
 def safe_request(verb, params, sess=init_sess()):
     """ConnectionError handling for requests methods."""
     try:
         resp = sess.request(verb, **params)
     except (requests.ConnectionError, requests.Timeout, RetryError) as e:
         logger.error(f"Failed to connect: {e}")
-        logger.debug(f'Request: {verb} {params}')
+        logger.debug(f'Request: {verb} {hide_secrets(params)}')
         return None
     if not resp.ok:
         logger.warning("Request failed")
-        logger.debug(f'Request: {verb} {params}')
+        logger.debug(f'Request: {verb} {hide_secrets(params)}')
         logger.debug(f'Response: {resp} {resp.text}')
     return resp
 
