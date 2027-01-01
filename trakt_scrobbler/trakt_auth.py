@@ -16,6 +16,7 @@ class TraktAuth:
     TRAKT_TOKEN_PATH = DATA_DIR / 'trakt_token.json'
     _CODE_FETCH_FAILS_LIMIT = 3
     _REFRESH_RETRIES_LIMIT = 3
+    _LOGIN_REMINDER_INTERVAL = 6 * 60 * 60  # in seconds
 
     def __init__(self):
         self.CLIENT_ID = trakt_key_holder.get_id()
@@ -25,8 +26,9 @@ class TraktAuth:
         self._refresh_retries = 0
         # When False, never open the browser unless the user asks for it
         self.interactive = True
-        self._login_lock = threading.Lock()
-        self._login_requested = False
+        self._login_request_lock = threading.Lock()
+        self._login_requested_at = None  # when the user was last asked to log in
+        self._login_running = threading.Lock()  # held while logging in from a notif
 
     @property
     def headers(self):
@@ -55,7 +57,7 @@ class TraktAuth:
                    "Run 'trakts auth' manually to retry.",
                    stdout=True, category="trakt")
         else:
-            self._login_requested = False
+            self._login_requested_at = None
             return self.token_data['access_token']
 
     @property
@@ -111,11 +113,18 @@ class TraktAuth:
             sys.exit(1)
 
     def request_login(self):
-        """Ask the user to log in, once per lost login, without opening the browser."""
-        with self._login_lock:
-            if self._login_requested:
+        """Ask the user to log in, without opening the browser.
+
+        Repeated calls are ignored until the reminder interval has passed.
+        """
+        with self._login_request_lock:
+            now = time.time()
+            if (
+                self._login_requested_at is not None
+                and now - self._login_requested_at < self._LOGIN_REMINDER_INTERVAL
+            ):
                 return
-            self._login_requested = True
+            self._login_requested_at = now
         logger.warning("Trakt login needed. Waiting for the user to log in.")
         # the callback runs on the notifier's event loop, so it shouldn't block
         action = Button(
@@ -130,12 +139,16 @@ class TraktAuth:
                actions=(action,))
 
     def _login_from_notif(self):
+        if not self._login_running.acquire(blocking=False):
+            return  # button was clicked again during a login
         try:
-            self.device_auth()
+            if not self.token_data:  # may have logged in since the notif was shown
+                self.device_auth()
         finally:
             if not self.token_data:
                 # login wasn't completed, so allow asking again
-                self._login_requested = False
+                self._login_requested_at = None
+            self._login_running.release()
 
     def device_auth(self):
         code_data = self.get_device_code()
