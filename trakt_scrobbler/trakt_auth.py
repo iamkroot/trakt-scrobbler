@@ -7,7 +7,9 @@ from datetime import datetime as dt
 from trakt_scrobbler.app_dirs import DATA_DIR
 from trakt_scrobbler import logger, trakt_key_holder
 from trakt_scrobbler.notifier import Button, notify
-from trakt_scrobbler.utils import read_json, write_json, safe_request
+from trakt_scrobbler.utils import (
+    copy_to_clipboard, read_json, write_json, safe_request
+)
 
 API_URL = "https://api.trakt.tv"
 
@@ -158,10 +160,14 @@ class TraktAuth:
 
         logger.info(f"Verification URL: {code_data['verification_url']}")
         logger.info(f"User Code: {code_data['user_code']}")
+        copy_action = Button(
+            "Copy code", lambda: copy_to_clipboard(code_data['user_code'])
+        )
         notify(
             "Open {verification_url} in your browser and enter this code: "
             "{user_code}".format(**code_data), timeout=30, stdout=True,
-            category="trakt" if self.interactive else "exception")
+            category="trakt" if self.interactive else "exception",
+            actions=(copy_action,), on_clicked=copy_action.on_pressed)
 
         # automatically open the url in the default browser
         # but we don't want to use terminal-based browsers - most likely not
