@@ -155,9 +155,14 @@ class TraktAuth:
                 "grant_type": "refresh_token"
             }
         }
-        self._refresh_retries += 1
         exchange_resp = safe_request('post', exchange_params)
 
+        if exchange_resp is None or exchange_resp.status_code >= 500:
+            # The token may still be valid, so don't count this as a failed refresh
+            logger.warning("Could not reach trakt to refresh token. Will retry later.")
+            return
+
+        self._refresh_retries += 1
         if exchange_resp and exchange_resp.status_code == 200:
             self.token_data = exchange_resp.json()
             self._refresh_retries = 0
