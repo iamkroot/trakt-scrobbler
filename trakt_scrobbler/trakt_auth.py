@@ -136,7 +136,7 @@ class TraktAuth:
             ).start(),
         )
         notify("Scrobbling won't work until you log in to Trakt again. "
-               "Click to log in, or run 'trakts auth'.",
+               "Click anywhere to log in, or run 'trakts auth'.",
                title="Trakt login needed", stdout=True, category="exception",
                actions=(action,), on_clicked=action.on_pressed)
 
@@ -163,9 +163,11 @@ class TraktAuth:
         copy_action = Button(
             "Copy code", lambda: copy_to_clipboard(code_data['user_code'])
         )
+        msg = ("Open {verification_url} in your browser and enter this code: "
+               "{user_code}".format(**code_data))
+        print(msg)
         notify(
-            "Open {verification_url} in your browser and enter this code: "
-            "{user_code}".format(**code_data), timeout=30, stdout=True,
+            f"{msg}\nClick anywhere to copy the code.", timeout=30,
             category="trakt" if self.interactive else "exception",
             actions=(copy_action,), on_clicked=copy_action.on_pressed)
 
