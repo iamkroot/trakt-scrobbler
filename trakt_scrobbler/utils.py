@@ -201,7 +201,11 @@ class RegexPat(confuse.Template):
                       view, type_error=True)
 
 
-def copy_to_clipboard(text: str) -> bool:
+def run_in_thread(func, *args):
+    threading.Thread(target=func, args=args, name=func.__name__, daemon=True).start()
+
+
+def copy_to_clipboard(text: str):
     if sys.platform == "win32":
         cmds = [["clip"]]
     elif sys.platform == "darwin":
@@ -216,11 +220,10 @@ def copy_to_clipboard(text: str) -> bool:
                 cmd, input=text.encode(), check=True, timeout=5,
                 creationflags=getattr(sp, "CREATE_NO_WINDOW", 0),  # windows only
             )
-            return True
+            return
         except (sp.SubprocessError, OSError):
             logger.warning(f"Failed to copy using {cmd[0]}", exc_info=True)
     logger.warning("Could not copy to clipboard")
-    return False
 
 
 def open_file(path):

@@ -8,7 +8,7 @@ from trakt_scrobbler.app_dirs import DATA_DIR
 from trakt_scrobbler import logger, trakt_key_holder
 from trakt_scrobbler.notifier import Button, notify
 from trakt_scrobbler.utils import (
-    copy_to_clipboard, read_json, write_json, safe_request
+    copy_to_clipboard, read_json, run_in_thread, safe_request, write_json
 )
 
 API_URL = "https://api.trakt.tv"
@@ -29,7 +29,7 @@ class TraktAuth:
         # When False, never open the browser unless the user asks for it
         self.interactive = True
         self._login_request_lock = threading.Lock()
-        self._login_requested_at = None  # when the user was last asked to log in
+        self._login_requested_at = 0  # when the user was last asked to log in
         self._login_running = threading.Lock()  # held while logging in from a notif
 
     @property
@@ -42,16 +42,16 @@ class TraktAuth:
         }
 
     def get_access_token(self):
+        if self.token_data and self.is_token_expired():
+            logger.info("Trakt access token expired. Refreshing.")
+            notify("Trakt access token expired. Refreshing.", category="trakt")
+            self.refresh_token()
         if not self.token_data:
             if not self.interactive:
                 self.request_login()
                 return None
             logger.info("Access token not found. Initiating device authentication.")
             self.device_auth()
-        elif self.is_token_expired():
-            logger.info("Trakt access token expired. Refreshing.")
-            notify("Trakt access token expired. Refreshing.", category="trakt")
-            self.refresh_token()
         if not self.token_data or self.is_token_expired():
             # either device_auth or refresh_token failed to get token
             logger.critical("Unable to get access token.")
@@ -59,7 +59,7 @@ class TraktAuth:
                    "Run 'trakts auth' manually to retry.",
                    stdout=True, category="trakt")
         else:
-            self._login_requested_at = None
+            self._login_requested_at = 0
             return self.token_data['access_token']
 
     @property
@@ -121,24 +121,16 @@ class TraktAuth:
         """
         with self._login_request_lock:
             now = time.time()
-            if (
-                self._login_requested_at is not None
-                and now - self._login_requested_at < self._LOGIN_REMINDER_INTERVAL
-            ):
+            if now - self._login_requested_at < self._LOGIN_REMINDER_INTERVAL:
                 return
             self._login_requested_at = now
         logger.warning("Trakt login needed. Waiting for the user to log in.")
-        # the callback runs on the notifier's event loop, so it shouldn't block
-        action = Button(
-            "Log in",
-            lambda: threading.Thread(
-                target=self._login_from_notif, name="trakt_login", daemon=True
-            ).start(),
-        )
+        # callbacks run on the notifier's event loop, so they shouldn't block
+        action = Button("Log in", lambda: run_in_thread(self._login_from_notif))
         notify("Scrobbling won't work until you log in to Trakt again. "
                "Click anywhere to log in, or run 'trakts auth'.",
                title="Trakt login needed", stdout=True, category="exception",
-               actions=(action,), on_clicked=action.on_pressed)
+               actions=(action,), click_anywhere=True)
 
     def _login_from_notif(self):
         if not self._login_running.acquire(blocking=False):
@@ -147,9 +139,7 @@ class TraktAuth:
             if not self.token_data:  # may have logged in since the notif was shown
                 self.device_auth()
         finally:
-            if not self.token_data:
-                # login wasn't completed, so allow asking again
-                self._login_requested_at = None
+            self._login_requested_at = 0  # ask again if login wasn't completed
             self._login_running.release()
 
     def device_auth(self):
@@ -161,7 +151,8 @@ class TraktAuth:
         logger.info(f"Verification URL: {code_data['verification_url']}")
         logger.info(f"User Code: {code_data['user_code']}")
         copy_action = Button(
-            "Copy code", lambda: copy_to_clipboard(code_data['user_code'])
+            "Copy code",
+            lambda: run_in_thread(copy_to_clipboard, code_data['user_code']),
         )
         msg = ("Open {verification_url} in your browser and enter this code: "
                "{user_code}".format(**code_data))
@@ -169,7 +160,7 @@ class TraktAuth:
         notify(
             f"{msg}\nClick anywhere to copy the code.", timeout=30,
             category="trakt" if self.interactive else "exception",
-            actions=(copy_action,), on_clicked=copy_action.on_pressed)
+            actions=(copy_action,), click_anywhere=True)
 
         # automatically open the url in the default browser
         # but we don't want to use terminal-based browsers - most likely not
@@ -197,11 +188,7 @@ class TraktAuth:
             self._refresh_retries = 0
 
             logger.critical("Too many failed refreshes. Clearing token.")
-            if not self.interactive:
-                self.request_login()
-                return
             notify("Trakt token expired. Couldn't auto-refresh token.", stdout=True)
-            self.device_auth()
             return
 
         exchange_params = {
