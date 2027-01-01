@@ -8,7 +8,7 @@ from trakt_scrobbler.app_dirs import DATA_DIR
 from trakt_scrobbler import logger, trakt_key_holder
 from trakt_scrobbler.notifier import Button, notify
 from trakt_scrobbler.utils import (
-    copy_to_clipboard, read_json, run_in_thread, safe_request, write_json
+    copy_to_clipboard, read_json, write_json, safe_request
 )
 
 API_URL = "https://api.trakt.tv"
@@ -125,8 +125,13 @@ class TraktAuth:
                 return
             self._login_requested_at = now
         logger.warning("Trakt login needed. Waiting for the user to log in.")
-        # callbacks run on the notifier's event loop, so they shouldn't block
-        action = Button("Log in", lambda: run_in_thread(self._login_from_notif))
+        # login takes minutes, so don't block the notifier's event loop
+        action = Button(
+            "Log in",
+            lambda: threading.Thread(
+                target=self._login_from_notif, name="trakt_login", daemon=True
+            ).start(),
+        )
         notify("Scrobbling won't work until you log in to Trakt again. "
                "Click anywhere to log in, or run 'trakts auth'.",
                title="Trakt login needed", stdout=True, category="exception",
@@ -151,8 +156,7 @@ class TraktAuth:
         logger.info(f"Verification URL: {code_data['verification_url']}")
         logger.info(f"User Code: {code_data['user_code']}")
         copy_action = Button(
-            "Copy code",
-            lambda: run_in_thread(copy_to_clipboard, code_data['user_code']),
+            "Copy code", lambda: copy_to_clipboard(code_data['user_code'])
         )
         msg = ("Open {verification_url} in your browser and enter this code: "
                "{user_code}".format(**code_data))

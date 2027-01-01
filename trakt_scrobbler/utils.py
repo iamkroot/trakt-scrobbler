@@ -201,10 +201,6 @@ class RegexPat(confuse.Template):
                       view, type_error=True)
 
 
-def run_in_thread(func, *args):
-    threading.Thread(target=func, args=args, name=func.__name__, daemon=True).start()
-
-
 def copy_to_clipboard(text: str):
     if sys.platform == "win32":
         cmds = [["clip"]]
