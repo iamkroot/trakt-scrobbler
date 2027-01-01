@@ -6,9 +6,11 @@ from trakt_scrobbler.log_config import LOG_PATH
 from trakt_scrobbler.notifier import notify
 from trakt_scrobbler.player_monitors import collect_monitors
 from trakt_scrobbler.scrobbler import Scrobbler
+from trakt_scrobbler.trakt_interface import trakt_auth
 
 
 def main():
+    trakt_auth.interactive = False  # don't open the browser from the background
     scrobble_queue = Queue()
     backlog_cleaner = BacklogCleaner()
     scrobbler = Scrobbler(scrobble_queue, backlog_cleaner)
