@@ -135,6 +135,12 @@ class TraktAuth:
             logger.error('Timed out during auth.')
 
     def refresh_token(self):
+        # re-read the file, since `trakts auth` may have renewed the token
+        self._token_data = {}
+        if not self.token_data or not self.is_token_expired():
+            self._refresh_retries = 0
+            return
+
         if self._refresh_retries == self._REFRESH_RETRIES_LIMIT:
             self.token_data = {}
             self._refresh_retries = 0
